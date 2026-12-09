@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0B0F14;
+  --color-surface: #141A23;
+  --color-subtle: #1A222D;
+  --color-border: #1E293B;
+  --color-brand: #F59E0B;
+  --color-text: #F8FAFC;
+  --color-muted: #94A3B8;
+  --color-bad: #EF4444;
+  --color-warn: #EAB308;
+  --color-ok: #22C55E;
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+}
+
+:root[data-theme="light"] {
+  --color-bg: #FFFFFF;
+  --color-surface: #F8FAFC;
+  --color-subtle: #F1F5F9;
+  --color-border: #E2E8F0;
+  --color-brand: #F59E0B;
+  --color-text: #0F172A;
+  --color-muted: #64748B;
+  --color-bad: #EF4444;
+  --color-warn: #EAB308;
+  --color-ok: #22C55E;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  transition: background-color 180ms ease, color 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
