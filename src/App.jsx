@@ -24,6 +24,7 @@ import {
   Layers,
   LogOut,
   ShieldCheck,
+  Loader2,
 } from 'lucide-react'
 
 const api = async (url, opts = {}) => {
@@ -62,18 +63,38 @@ const formatarData = (d) =>
     timeStyle: 'short',
   })
 
+const normalizarTexto = (v) =>
+  String(v ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+const chaveDiaLocal = (d = new Date()) => {
+  const dt = d instanceof Date ? d : new Date(String(d).replace(' ', 'T'))
+  if (Number.isNaN(dt.getTime())) return ''
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+}
+
 const totalItensQtd = (s) => s.itens.reduce((t, i) => t + Number(i.quantidade), 0)
 const ehAlmoxarifado = (u) => String(u?.setor || '').trim().toLowerCase() === 'almoxarifado'
 
 const inputClass =
-  'w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder-muted outline-none transition focus:border-brand focus:ring-1 focus:ring-brand/40'
+  'w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder-muted outline-none transition-all duration-150 focus:border-brand focus:ring-2 focus:ring-brand/25'
 
 function Badge({ status }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${BADGE_STYLE[status]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide transition-colors ${BADGE_STYLE[status]}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${DOT_STYLE[status]}`} />
+      {status === 'Pendente' ? (
+        <span className="relative flex h-2 w-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-bad opacity-75" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-bad" />
+        </span>
+      ) : (
+        <span className={`h-1.5 w-1.5 rounded-full ${DOT_STYLE[status]}`} />
+      )}
       {status}
     </span>
   )
@@ -84,10 +105,10 @@ function Chip({ ativo, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+      className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
         ativo
-          ? 'border-brand bg-brand text-slate-950 shadow-xs'
-          : 'border-border bg-bg text-muted hover:border-brand/50 hover:text-text'
+          ? 'border-brand bg-brand text-slate-950 shadow-sm shadow-brand/25'
+          : 'border-border bg-bg text-muted hover:border-brand/50 hover:bg-subtle/60 hover:text-text'
       }`}
     >
       {children}
@@ -95,7 +116,7 @@ function Chip({ ativo, onClick, children }) {
   )
 }
 
-function StatCard({ label, valor, icon: Icon, tone = 'neutral', onClick, ativo }) {
+function StatCard({ label, valor, icon: Icon, tone = 'neutral', onClick, ativo, delay = 0 }) {
   const tones = {
     neutral: 'text-text bg-subtle',
     bad: 'text-bad bg-bad/12',
@@ -107,15 +128,22 @@ function StatCard({ label, valor, icon: Icon, tone = 'neutral', onClick, ativo }
       type="button"
       onClick={onClick}
       disabled={!onClick}
-      className={`flex items-center justify-between rounded-xl border bg-surface p-4 text-left transition ${
-        onClick ? 'hover:border-brand/50' : 'cursor-default!'
+      style={{ animationDelay: `${delay}ms` }}
+      className={`group animate-card-in flex items-center justify-between rounded-xl border bg-surface p-4 text-left transition-all duration-200 ${
+        onClick
+          ? 'hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-md hover:shadow-black/20 active:translate-y-0 active:scale-[0.99]'
+          : 'cursor-default!'
       } ${ativo ? 'border-brand ring-1 ring-brand/40' : 'border-border'}`}
     >
       <div>
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted transition-colors group-hover:text-text/80">
+          {label}
+        </div>
         <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-text">{valor}</div>
       </div>
-      <div className={`grid h-10 w-10 place-items-center rounded-xl ${tones[tone]}`}>
+      <div
+        className={`grid h-10 w-10 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110 ${tones[tone]}`}
+      >
         <Icon className="h-5 w-5" />
       </div>
     </button>
@@ -134,14 +162,45 @@ function Dashboard({ lista, ir }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Total de Solicitações" valor={lista.length} icon={Layers} tone="neutral" />
-        <StatCard label="Pendentes" valor={contar('Pendente')} icon={AlertCircle} tone="bad" />
-        <StatCard label="Em Atendimento" valor={contar('Em Atendimento')} icon={Clock} tone="warn" />
-        <StatCard label="Entregues" valor={contar('Entregue')} icon={Truck} tone="ok" />
+        <StatCard
+          label="Total de Solicitações"
+          valor={lista.length}
+          icon={Layers}
+          tone="neutral"
+          delay={0}
+          onClick={() => ir('lista', '')}
+        />
+        <StatCard
+          label="Pendentes"
+          valor={contar('Pendente')}
+          icon={AlertCircle}
+          tone="bad"
+          delay={50}
+          onClick={() => ir('lista', 'Pendente')}
+        />
+        <StatCard
+          label="Em Atendimento"
+          valor={contar('Em Atendimento')}
+          icon={Clock}
+          tone="warn"
+          delay={100}
+          onClick={() => ir('lista', 'Em Atendimento')}
+        />
+        <StatCard
+          label="Entregues"
+          valor={contar('Entregue')}
+          icon={Truck}
+          tone="ok"
+          delay={150}
+          onClick={() => ir('lista', 'Entregue')}
+        />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
-        <section className="overflow-hidden rounded-xl border border-border bg-surface lg:col-span-8">
+        <section
+          style={{ animationDelay: '120ms' }}
+          className="animate-card-in overflow-hidden rounded-xl border border-border bg-surface lg:col-span-8"
+        >
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div>
               <h3 className="text-sm font-bold text-text">Solicitações Recentes</h3>
@@ -149,24 +208,39 @@ function Dashboard({ lista, ir }) {
             </div>
             <button
               type="button"
-              onClick={() => ir('lista')}
-              className="text-xs font-bold text-brand hover:underline"
+              onClick={() => ir('lista', '')}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-brand transition hover:bg-brand/10"
             >
               Ver todas
+              <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
           {recentes.length === 0 ? (
-            <div className="px-4 py-10 text-center text-xs text-muted">
-              Nenhuma solicitação registrada até o momento.
+            <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl bg-subtle text-muted">
+                <ClipboardList className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-text">Nenhuma solicitação registrada hoje</p>
+                <p className="mt-0.5 text-[11px] text-muted">Crie uma nova solicitação para enviá-la ao almoxarifado.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => ir('nova')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-105 active:scale-[0.98]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nova Solicitação
+              </button>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-border bg-subtle/60 text-[11px] uppercase tracking-wider text-muted">
                   <tr>
-                    <th className="px-4 py-2.5 font-semibold">Solicitação</th>
                     <th className="px-4 py-2.5 font-semibold">OP</th>
+                    <th className="px-4 py-2.5 font-semibold">Solicitante</th>
                     <th className="px-4 py-2.5 font-semibold">Setor</th>
                     <th className="px-4 py-2.5 font-semibold">Itens</th>
                     <th className="px-4 py-2.5 font-semibold">Status</th>
@@ -174,12 +248,16 @@ function Dashboard({ lista, ir }) {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {recentes.map((s) => (
-                    <tr key={s.id} className="transition hover:bg-subtle/40">
+                    <tr
+                      key={s.id}
+                      onClick={() => ir('lista', s.status === 'Entregue' ? 'Entregue' : '')}
+                      className="cursor-pointer transition-colors duration-150 hover:bg-subtle/50"
+                    >
                       <td className="px-4 py-2.5">
-                        <div className="font-mono font-bold text-text">{s.numero_solicitacao}</div>
-                        <div className="text-[11px] text-muted">{s.solicitante}</div>
+                        <div className="font-mono font-bold text-brand">{s.ordem_producao}</div>
+                        <div className="text-[11px] text-muted">{formatarData(s.data_criacao)}</div>
                       </td>
-                      <td className="px-4 py-2.5 font-mono font-semibold text-brand">{s.ordem_producao}</td>
+                      <td className="px-4 py-2.5 font-medium text-text">{s.solicitante}</td>
                       <td className="px-4 py-2.5 text-text">{s.setor}</td>
                       <td className="px-4 py-2.5 tabular-nums text-muted">
                         {s.itens.length} ({totalItensQtd(s)} un.)
@@ -196,36 +274,42 @@ function Dashboard({ lista, ir }) {
         </section>
 
         <div className="space-y-4 lg:col-span-4">
-          <section className="rounded-xl border border-border bg-surface p-4">
+          <section
+            style={{ animationDelay: '160ms' }}
+            className="animate-card-in rounded-xl border border-border bg-surface p-4"
+          >
             <h3 className="text-sm font-bold text-text">Ações Rápidas</h3>
             <p className="mt-0.5 text-xs text-muted">Atalhos operacionais do turno</p>
             <div className="mt-3 space-y-2">
               <button
                 type="button"
                 onClick={() => ir('nova')}
-                className="flex w-full items-center justify-between rounded-lg bg-brand px-3.5 py-2.5 text-xs font-extrabold text-slate-950 transition hover:brightness-105"
+                className="group flex w-full items-center justify-between rounded-lg bg-brand px-3.5 py-2.5 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand/20 hover:brightness-105 active:translate-y-0 active:scale-[0.98]"
               >
                 <span className="flex items-center gap-2">
                   <FilePlus2 className="h-4 w-4" />
                   Nova Solicitação
                 </span>
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5" />
               </button>
               <button
                 type="button"
                 onClick={() => ir('almox')}
-                className="flex w-full items-center justify-between rounded-lg border border-border bg-bg px-3.5 py-2.5 text-xs font-bold text-text transition hover:border-brand/60"
+                className="group flex w-full items-center justify-between rounded-lg border border-border bg-bg px-3.5 py-2.5 text-xs font-bold text-text transition-all duration-150 hover:-translate-y-0.5 hover:border-brand/60 hover:bg-subtle/40 active:translate-y-0 active:scale-[0.98]"
               >
                 <span className="flex items-center gap-2">
                   <Package className="h-4 w-4 text-brand" />
                   Painel Almoxarifado
                 </span>
-                <ChevronRight className="h-4 w-4 text-muted" />
+                <ChevronRight className="h-4 w-4 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-brand" />
               </button>
             </div>
           </section>
 
-          <section className="rounded-xl border border-border bg-surface p-4">
+          <section
+            style={{ animationDelay: '200ms' }}
+            className="animate-card-in rounded-xl border border-border bg-surface p-4"
+          >
             <h3 className="text-sm font-bold text-text">Pedidos por Setor</h3>
             <div className="mt-3 space-y-2.5">
               {porSetor.map(({ setor, qtd }) => (
@@ -236,7 +320,7 @@ function Dashboard({ lista, ir }) {
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-subtle">
                     <div
-                      className="h-full rounded-full bg-brand transition-all"
+                      className="h-full rounded-full bg-brand transition-all duration-500 ease-out"
                       style={{ width: `${(qtd / maxSetor) * 100}%` }}
                     />
                   </div>
@@ -355,13 +439,40 @@ function NovaSolicitacao({ aoSalvar }) {
     }
   }
 
+  const passo1Pronto = Boolean(
+    cab.solicitante.trim() && cab.senhaSolicitante && cab.ordem_producao.trim() && cab.setor
+  )
+  const materialSelecionadoValido = useMemo(
+    () =>
+      materiaisDb.some(
+        (m) =>
+          m.codigo === it.codigo_material.trim().toUpperCase() &&
+          m.descricao === it.descricao_material.trim()
+      ),
+    [materiaisDb, it.codigo_material, it.descricao_material]
+  )
+
   return (
     <div className="space-y-4">
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-        <section className="space-y-4 rounded-xl border border-border bg-surface p-4 lg:col-span-5">
-          <div className="border-b border-border pb-2.5">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand">Dados da Solicitação</h3>
-            <p className="mt-0.5 text-xs text-muted">Identifique o responsável e a ordem</p>
+        <section
+          style={{ animationDelay: '0ms' }}
+          className="animate-card-in space-y-4 rounded-xl border border-border bg-surface p-4 lg:col-span-5"
+        >
+          <div className="flex items-center justify-between border-b border-border pb-2.5">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-extrabold transition-colors ${
+                  passo1Pronto ? 'bg-ok text-slate-950' : 'bg-brand/15 text-brand'
+                }`}
+              >
+                {passo1Pronto ? '✓' : '1'}
+              </span>
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand">Dados da Solicitação</h3>
+                <p className="mt-0.5 text-xs text-muted">Identifique o responsável e a ordem</p>
+              </div>
+            </div>
           </div>
 
           <label className="block">
@@ -404,7 +515,7 @@ function NovaSolicitacao({ aoSalvar }) {
                 setCab({ ...cab, ordem_producao: e.target.value.toUpperCase() })
                 setErro('')
               }}
-              placeholder="Ex.: OP-4530"
+              placeholder="Ex.: 26205-33"
             />
           </label>
 
@@ -427,10 +538,30 @@ function NovaSolicitacao({ aoSalvar }) {
           </div>
         </section>
 
-        <section className="space-y-4 rounded-xl border border-border bg-surface p-4 lg:col-span-7">
-          <div className="border-b border-border pb-2.5">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand">Seleção de Materiais</h3>
-            <p className="mt-0.5 text-xs text-muted">Busque por código padrão ou descrição cadastrada</p>
+        <section
+          style={{ animationDelay: '70ms' }}
+          className="animate-card-in space-y-4 rounded-xl border border-border bg-surface p-4 lg:col-span-7"
+        >
+          <div className="flex items-center justify-between border-b border-border pb-2.5">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-extrabold transition-colors ${
+                  itens.length > 0 ? 'bg-ok text-slate-950' : 'bg-brand/15 text-brand'
+                }`}
+              >
+                {itens.length > 0 ? '✓' : '2'}
+              </span>
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-brand">Seleção de Materiais</h3>
+                <p className="mt-0.5 text-xs text-muted">Busque por código padrão ou descrição cadastrada</p>
+              </div>
+            </div>
+            {materialSelecionadoValido && (
+              <span className="animate-dropdown-in inline-flex items-center gap-1 rounded-full bg-ok/15 px-2 py-0.5 text-[10px] font-bold text-ok">
+                <CheckCircle2 className="h-3 w-3" />
+                Item válido
+              </span>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-12">
@@ -450,16 +581,17 @@ function NovaSolicitacao({ aoSalvar }) {
                 placeholder="Ex.: S10100001P001"
               />
               {mostrarListaCod && sugestoesCod.length > 0 && (
-                <ul className="absolute left-0 right-0 z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+                <ul className="animate-dropdown-in absolute left-0 right-0 z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
                   {sugestoesCod.map((m) => (
                     <li key={m.codigo}>
                       <button
                         type="button"
                         onMouseDown={() => selecionarMaterial(m)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle"
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-subtle"
                       >
                         <span className="shrink-0 font-mono text-[11px] font-bold text-brand">{m.codigo}</span>
                         <span className="truncate text-muted">{m.descricao}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-muted/80">Est: {m.quantidade}</span>
                       </button>
                     </li>
                   ))}
@@ -473,7 +605,7 @@ function NovaSolicitacao({ aoSalvar }) {
                 <button
                   type="button"
                   onClick={() => ajustaQtd(-1)}
-                  className="w-9 shrink-0 rounded-lg border border-border bg-bg text-sm font-bold text-text hover:border-brand/50"
+                  className="w-9 shrink-0 rounded-lg border border-border bg-bg text-sm font-bold text-text transition hover:border-brand/50 hover:bg-subtle active:scale-90"
                 >
                   −
                 </button>
@@ -486,7 +618,7 @@ function NovaSolicitacao({ aoSalvar }) {
                 <button
                   type="button"
                   onClick={() => ajustaQtd(1)}
-                  className="w-9 shrink-0 rounded-lg border border-border bg-bg text-sm font-bold text-text hover:border-brand/50"
+                  className="w-9 shrink-0 rounded-lg border border-border bg-bg text-sm font-bold text-text transition hover:border-brand/50 hover:bg-subtle active:scale-90"
                 >
                   +
                 </button>
@@ -508,13 +640,13 @@ function NovaSolicitacao({ aoSalvar }) {
               placeholder="Clique para selecionar um material"
             />
             {mostrarListaDesc && sugestoesDesc.length > 0 && (
-              <ul className="absolute left-0 right-0 z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+              <ul className="animate-dropdown-in absolute left-0 right-0 z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
                 {sugestoesDesc.map((m) => (
                   <li key={m.codigo}>
                     <button
                       type="button"
                       onMouseDown={() => selecionarMaterial(m)}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-subtle"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-subtle"
                     >
                       <span className="truncate font-semibold text-text">{m.descricao}</span>
                       <span className="shrink-0 font-mono text-[11px] text-brand">{m.codigo}</span>
@@ -528,7 +660,7 @@ function NovaSolicitacao({ aoSalvar }) {
           <button
             type="button"
             onClick={adicionarMaterial}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-brand py-2 text-xs font-bold text-brand transition hover:bg-brand/10"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-brand py-2 text-xs font-bold text-brand transition-all duration-150 hover:bg-brand/10 active:scale-[0.98]"
           >
             <Plus className="h-4 w-4" />
             Adicionar Item à Lista
@@ -549,7 +681,7 @@ function NovaSolicitacao({ aoSalvar }) {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {itens.map((i, k) => (
-                    <tr key={k}>
+                    <tr key={i.codigo_material} className="animate-row-in transition-colors hover:bg-subtle/40">
                       <td className="px-3 py-2 font-mono font-bold text-brand">{i.codigo_material}</td>
                       <td className="px-3 py-2 text-text">{i.descricao_material}</td>
                       <td className="px-3 py-2 text-right font-bold tabular-nums text-text">{i.quantidade}×</td>
@@ -557,7 +689,7 @@ function NovaSolicitacao({ aoSalvar }) {
                         <button
                           type="button"
                           onClick={() => setItens(itens.filter((_, x) => x !== k))}
-                          className="rounded-md p-1 text-bad hover:bg-bad/15"
+                          className="rounded-md p-1 text-bad transition hover:bg-bad/15 active:scale-90"
                           aria-label="Remover"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -571,7 +703,10 @@ function NovaSolicitacao({ aoSalvar }) {
           </div>
 
           {erro && (
-            <div className="rounded-lg border border-bad/40 bg-bad/15 px-3 py-2 text-xs font-bold text-bad">{erro}</div>
+            <div className="animate-dropdown-in flex items-center gap-2 rounded-lg border border-bad/40 bg-bad/15 px-3 py-2 text-xs font-bold text-bad">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{erro}</span>
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
@@ -583,9 +718,9 @@ function NovaSolicitacao({ aoSalvar }) {
               type="button"
               onClick={enviarSolicitacao}
               disabled={enviando}
-              className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-xs font-extrabold text-slate-950 transition hover:brightness-105 disabled:opacity-50"
+              className="flex items-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand/25 hover:brightness-105 active:translate-y-0 active:scale-[0.98] disabled:translate-y-0 disabled:opacity-50 disabled:shadow-none"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
               {enviando ? 'ENVIANDO...' : 'SOLICITAR MATERIAL'}
             </button>
           </div>
@@ -595,112 +730,167 @@ function NovaSolicitacao({ aoSalvar }) {
   )
 }
 
-function Consulta({ lista }) {
-  const [op, setOp] = useState('')
-  const [sol, setSol] = useState('')
-  const [st, setSt] = useState('')
+function Consulta({ lista, filtroInicial = '' }) {
+  const [busca, setBusca] = useState('')
+  const [st, setSt] = useState(filtroInicial)
   const [aberta, setAberta] = useState(null)
 
-  const filtrada = lista.filter(
-    (s) =>
-      s.ordem_producao.toLowerCase().includes(op.toLowerCase()) &&
-      s.solicitante.toLowerCase().includes(sol.toLowerCase()) &&
-      (!st || s.status === st)
-  )
+  useEffect(() => {
+    setSt(filtroInicial)
+  }, [filtroInicial])
+
+  const naoEntregues = lista.filter((x) => x.status !== 'Entregue')
+  const termos = useMemo(() => normalizarTexto(busca).split(/\s+/).filter(Boolean), [busca])
+
+  const filtrada = lista.filter((s) => {
+    const bateStatus = !st ? s.status !== 'Entregue' : s.status === st
+    if (!bateStatus) return false
+    if (termos.length === 0) return true
+    const textoBase = normalizarTexto(
+      [
+        s.ordem_producao,
+        s.numero_solicitacao,
+        s.solicitante,
+        s.setor,
+        ...s.itens.flatMap((i) => [i.descricao_material, i.codigo_material]),
+      ].join(' ')
+    )
+    return termos.every((t) => textoBase.includes(t))
+  })
 
   return (
     <div className="space-y-4">
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3.5">
+      <section className="animate-card-in flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip ativo={!st} onClick={() => setSt('')}>
-            Todas ({lista.length})
+            Todas ({naoEntregues.length})
           </Chip>
           {STATUS.map((s) => (
-            <Chip key={s} ativo={st === s} onClick={() => setSt(s)}>
+            <Chip key={s} ativo={st === s} onClick={() => setSt(st === s ? '' : s)}>
               {s} ({lista.filter((x) => x.status === s).length})
             </Chip>
           ))}
         </div>
 
-        <div className="flex w-full gap-2 sm:w-auto">
-          <div className="relative flex-1 sm:w-40">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
-            <input
-              className={`${inputClass} pl-8 text-xs`}
-              placeholder="Filtrar OP..."
-              value={op}
-              onChange={(e) => setOp(e.target.value)}
-            />
-          </div>
-          <div className="relative flex-1 sm:w-44">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted" />
-            <input
-              className={`${inputClass} pl-8 text-xs`}
-              placeholder="Solicitante..."
-              value={sol}
-              onChange={(e) => setSol(e.target.value)}
-            />
-          </div>
+        <div className="group relative w-full sm:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted transition-colors group-focus-within:text-brand" />
+          <input
+            type="text"
+            aria-label="Pesquisar ordens de produção por descrição, OP ou solicitante"
+            className={`${inputClass} pl-8 ${busca ? 'pr-8' : ''} text-xs`}
+            placeholder="Buscar OP, descrição ou solicitante..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+          />
+          {busca && (
+            <button
+              type="button"
+              onClick={() => setBusca('')}
+              aria-label="Limpar busca"
+              className="animate-dropdown-in absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted transition hover:bg-subtle hover:text-text"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <section style={{ animationDelay: '60ms' }} className="animate-card-in overflow-hidden rounded-xl border border-border bg-surface">
         {filtrada.length === 0 ? (
-          <p className="py-10 text-center text-xs text-muted">Nenhuma solicitação encontrada com esses filtros.</p>
+          <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center">
+            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-subtle text-muted">
+              <Search className="h-4 w-4" />
+            </div>
+            <p className="text-xs font-semibold text-muted">Nenhuma solicitação encontrada com esses filtros.</p>
+            {(busca || st) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBusca('')
+                  setSt('')
+                }}
+                className="rounded-lg border border-border bg-bg px-3 py-1.5 text-[11px] font-bold text-text transition hover:border-brand hover:text-brand"
+              >
+                Limpar filtros
+              </button>
+            )}
+          </div>
         ) : (
           <div className="divide-y divide-border">
-            {filtrada.map((s) => {
+            {filtrada.map((s, idx) => {
               const expandida = aberta === s.id
+              const itensBatendo =
+                termos.length > 0
+                  ? s.itens.filter((i) =>
+                      termos.some((t) =>
+                        normalizarTexto(`${i.codigo_material} ${i.descricao_material}`).includes(t)
+                      )
+                    )
+                  : []
               return (
-                <div key={s.id}>
+                <div
+                  key={s.id}
+                  style={{ animationDelay: `${Math.min(idx * 30, 240)}ms` }}
+                  className={`animate-row-in transition-colors ${expandida ? 'bg-subtle/20' : ''}`}
+                >
                   <button
                     type="button"
                     onClick={() => setAberta(expandida ? null : s.id)}
-                    className="grid w-full grid-cols-12 items-center gap-2 px-4 py-3 text-left text-xs transition hover:bg-subtle/50"
+                    className={`grid w-full grid-cols-12 items-center gap-2 px-4 py-3 text-left text-xs transition-all duration-150 hover:bg-subtle/50 ${
+                      expandida ? 'border-l-2 border-l-brand' : 'border-l-2 border-l-transparent'
+                    }`}
                   >
-                    <div className="col-span-4 flex items-center gap-2 sm:col-span-3">
+                    <div className="col-span-5 flex items-center gap-2 sm:col-span-4">
                       <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-muted transition ${expandida ? 'rotate-180 text-brand' : ''}`}
+                        className={`h-4 w-4 shrink-0 text-muted transition-transform duration-200 ${
+                          expandida ? 'rotate-180 text-brand' : ''
+                        }`}
                       />
-                      <div>
-                        <div className="font-mono font-bold text-text">{s.numero_solicitacao}</div>
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-brand">{s.ordem_producao}</div>
                         <div className="text-[11px] text-muted">{formatarData(s.data_criacao)}</div>
+                        {itensBatendo.length > 0 && (
+                          <div className="truncate text-[11px] text-text/80">
+                            {itensBatendo.map((i) => i.descricao_material).join(', ')}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="col-span-3 font-mono font-bold text-brand sm:col-span-2">{s.ordem_producao}</div>
-                    <div className="hidden text-text sm:col-span-2 sm:block">{s.solicitante}</div>
+                    <div className="hidden truncate text-text sm:col-span-4 sm:block md:col-span-3">{s.solicitante}</div>
                     <div className="hidden text-muted md:col-span-2 md:block">{s.setor}</div>
-                    <div className="col-span-2 tabular-nums text-muted sm:col-span-1">
+                    <div className="col-span-3 tabular-nums text-muted sm:col-span-2 md:col-span-1">
                       {s.itens.length} ({totalItensQtd(s)})
                     </div>
-                    <div className="col-span-3 flex justify-end sm:col-span-2">
+                    <div className="col-span-4 flex justify-end sm:col-span-2">
                       <Badge status={s.status} />
                     </div>
                   </button>
 
-                  {expandida && (
-                    <div className="border-t border-border bg-bg/70 px-4 py-3">
-                      <div className="mb-2 flex flex-wrap gap-4 text-[11px] text-muted sm:hidden">
-                        <span>
-                          Solicitante: <b className="text-text">{s.solicitante}</b>
-                        </span>
-                        <span>
-                          Setor: <b className="text-text">{s.setor}</b>
-                        </span>
+                  <div className="accordion-content" data-open={expandida}>
+                    <div className="accordion-inner">
+                      <div className="border-t border-border bg-bg/70 px-4 py-3">
+                        <div className="mb-2 flex flex-wrap gap-4 text-[11px] text-muted sm:hidden">
+                          <span>
+                            Solicitante: <b className="text-text">{s.solicitante}</b>
+                          </span>
+                          <span>
+                            Setor: <b className="text-text">{s.setor}</b>
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-border rounded-lg border border-border bg-surface px-3">
+                          {s.itens.map((i, itemIdx) => (
+                            <li key={i.id || itemIdx} className="flex items-center justify-between gap-2 py-2 text-xs">
+                              <span className="truncate">
+                                <b className="font-mono text-brand">{i.codigo_material}</b>{' '}
+                                <span className="text-text">{i.descricao_material}</span>
+                              </span>
+                              <span className="shrink-0 font-mono font-bold tabular-nums text-text">{i.quantidade}×</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
-                      <ul className="divide-y divide-border rounded-lg border border-border bg-surface px-3">
-                        {s.itens.map((i, idx) => (
-                          <li key={i.id || idx} className="flex items-center justify-between gap-2 py-2 text-xs">
-                            <span className="truncate">
-                              <b className="font-mono text-brand">{i.codigo_material}</b>{' '}
-                              <span className="text-text">{i.descricao_material}</span>
-                            </span>
-                            <span className="shrink-0 font-mono font-bold tabular-nums text-text">{i.quantidade}×</span>
-                          </li>
-                        ))}
-                      </ul>
                     </div>
-                  )}
+                  </div>
                 </div>
               )
             })}
@@ -732,10 +922,11 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
   const [salvandoEdit, setSalvandoEdit] = useState(false)
 
   const contar = (st) => lista.filter((x) => x.status === st).length
+  const naoEntregues = lista.filter((x) => x.status !== 'Entregue')
   const ordem = { Pendente: 0, 'Em Atendimento': 1, Entregue: 2 }
 
   const visiveis = lista
-    .filter((s) => !filtro || s.status === filtro)
+    .filter((s) => (!filtro ? s.status !== 'Entregue' : s.status === filtro))
     .sort((a, b) => ordem[a.status] - ordem[b.status] || b.id - a.id)
 
   const carregarMateriais = async () => {
@@ -854,12 +1045,31 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
     }
   }
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setModalAdd(false)
+        setModalEdit(false)
+      }
+    }
+    if (modalAdd || modalEdit) {
+      window.addEventListener('keydown', onKey)
+      return () => window.removeEventListener('keydown', onKey)
+    }
+  }, [modalAdd, modalEdit])
+
+  const cardTone = {
+    Pendente: 'border-l-bad',
+    'Em Atendimento': 'border-l-warn',
+    Entregue: 'border-l-ok',
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3.5">
+      <div className="animate-card-in flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Chip ativo={!filtro} onClick={() => setFiltro('')}>
-            Todas ({lista.length})
+            Todas ({naoEntregues.length})
           </Chip>
           {STATUS.map((s) => (
             <Chip key={s} ativo={filtro === s} onClick={() => setFiltro(filtro === s ? '' : s)}>
@@ -874,7 +1084,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
             type="button"
             title="Adicionar material"
             onClick={abrirModalAdd}
-            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-text transition hover:border-brand hover:text-brand"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-text transition-all duration-150 hover:border-brand hover:bg-brand/10 hover:text-brand active:scale-90"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -882,7 +1092,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
             type="button"
             title="Editar materiais"
             onClick={abrirEdicao}
-            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-text transition hover:border-brand hover:text-brand"
+            className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-text transition-all duration-150 hover:border-brand hover:bg-brand/10 hover:text-brand active:scale-90"
           >
             <Pencil className="h-4 w-4" />
           </button>
@@ -890,19 +1100,28 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
       </div>
 
       {visiveis.length === 0 ? (
-        <div className="rounded-xl border border-border bg-surface py-10 text-center text-xs text-muted">
-          Nenhuma solicitação neste status.
+        <div className="animate-card-in flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-surface py-12 text-center">
+          <div className="grid h-10 w-10 place-items-center rounded-2xl bg-subtle text-muted">
+            <Package className="h-5 w-5" />
+          </div>
+          <p className="text-xs font-semibold text-muted">Nenhuma solicitação neste status.</p>
         </div>
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
-          {visiveis.map((s) => (
-            <article key={s.id} className="flex flex-col justify-between rounded-xl border border-border bg-surface p-4">
+          {visiveis.map((s, idx) => (
+            <article
+              key={s.id}
+              style={{ animationDelay: `${Math.min(idx * 45, 270)}ms` }}
+              className={`animate-card-in flex flex-col justify-between rounded-xl border border-l-[3px] border-border bg-surface p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20 ${
+                cardTone[s.status] || ''
+              }`}
+            >
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-extrabold text-text">{s.numero_solicitacao}</span>
-                      <span className="font-mono text-xs font-bold text-brand">{s.ordem_producao}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">OP</span>
+                      <span className="font-mono text-sm font-extrabold text-brand">{s.ordem_producao}</span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted">
                       {s.solicitante} · {s.setor} · {formatarData(s.data_criacao)}
@@ -912,8 +1131,8 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
                 </div>
 
                 <ul className="mt-3 divide-y divide-border rounded-lg border border-border bg-bg px-3">
-                  {s.itens.map((i, idx) => (
-                    <li key={i.id || idx} className="flex items-center justify-between gap-2 py-2 text-xs">
+                  {s.itens.map((i, itemIdx) => (
+                    <li key={i.id || itemIdx} className="flex items-center justify-between gap-2 py-2 text-xs">
                       <span className="truncate">
                         <b className="font-mono text-brand">{i.codigo_material}</b>{' '}
                         <span className="text-text">{i.descricao_material}</span>
@@ -929,16 +1148,18 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
                   type="button"
                   disabled={s.status !== 'Pendente'}
                   onClick={() => mudarStatus(s.id, 'Em Atendimento')}
-                  className="rounded-lg bg-warn py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-105 disabled:opacity-25"
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-warn py-2 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:opacity-25 disabled:active:scale-100"
                 >
+                  <Clock className="h-3.5 w-3.5" />
                   Atender
                 </button>
                 <button
                   type="button"
                   disabled={s.status === 'Entregue'}
                   onClick={() => mudarStatus(s.id, 'Entregue')}
-                  className="rounded-lg bg-ok py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-105 disabled:opacity-25"
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-ok py-2 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:opacity-25 disabled:active:scale-100"
                 >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
                   Entregar
                 </button>
               </div>
@@ -948,10 +1169,14 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
       )}
 
       {modalAdd && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-black/70 p-4">
+        <div
+          onClick={() => setModalAdd(false)}
+          className="animate-backdrop-in fixed inset-0 z-40 grid place-items-center bg-black/70 p-4 backdrop-blur-xs"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={adicionarMaterial}
-            className="w-full max-w-md space-y-3 rounded-xl border border-border bg-surface p-5 text-text shadow-2xl"
+            className="animate-modal-in w-full max-w-md space-y-3 rounded-xl border border-border bg-surface p-5 text-text shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border pb-2.5">
               <h3 className="text-sm font-extrabold">Adicionar Material</h3>
@@ -977,7 +1202,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
                 required
               />
               {mostrarCodAdd && materiaisFiltradosAdd.length > 0 && (
-                <ul className="absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+                <ul className="animate-dropdown-in absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
                   <li className="border-b border-border bg-subtle/60 px-3 py-1 text-[10px] font-bold uppercase text-muted">
                     Itens já cadastrados (padrão de código)
                   </li>
@@ -1050,8 +1275,14 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
       )}
 
       {modalEdit && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-border bg-surface p-5 text-text shadow-2xl">
+        <div
+          onClick={() => setModalEdit(false)}
+          className="animate-backdrop-in fixed inset-0 z-40 grid place-items-center bg-black/70 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-in w-full max-w-lg rounded-xl border border-border bg-surface p-5 text-text shadow-2xl"
+          >
             <div className="mb-3 flex items-center justify-between border-b border-border pb-2.5">
               <h3 className="text-sm font-extrabold">Editar Materiais</h3>
               <button type="button" onClick={() => setModalEdit(false)} className="text-muted hover:text-text">
@@ -1093,7 +1324,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
                     required
                   />
                   {mostrarCodEditForm && materiaisCodDropdownEdit.length > 0 && (
-                    <ul className="absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+                    <ul className="animate-dropdown-in absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
                       {materiaisCodDropdownEdit.map((m) => (
                         <li key={m.codigo}>
                           <button
@@ -1185,7 +1416,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
                     }}
                   />
                   {mostrarListaBuscaEdit && materiaisFiltradosEdit.length > 0 && (
-                    <ul className="absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
+                    <ul className="animate-dropdown-in absolute left-0 right-0 z-20 mt-1 max-h-40 overflow-y-auto rounded-lg border border-border bg-surface shadow-xl">
                       {materiaisFiltradosEdit.map((m) => (
                         <li key={m.codigo}>
                           <button
@@ -1267,9 +1498,12 @@ function TelaLogin({ aoEntrar }) {
 
   return (
     <div className="grid place-items-center py-10 text-text">
-      <form onSubmit={entrar} className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-surface p-6 shadow-lg">
+      <form
+        onSubmit={entrar}
+        className="animate-modal-in w-full max-w-sm space-y-4 rounded-xl border border-border bg-surface p-6 shadow-xl"
+      >
         <div className="flex items-center gap-3">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-slate-950">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-slate-950 shadow-sm shadow-brand/30">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
@@ -1292,11 +1526,12 @@ function TelaLogin({ aoEntrar }) {
           value={senha}
           onChange={(e) => setSenha(e.target.value)}
         />
-        {erro && <p className="text-xs font-bold text-bad">{erro}</p>}
+        {erro && <p className="animate-dropdown-in text-xs font-bold text-bad">{erro}</p>}
         <button
           disabled={carregando || !usuario || !senha}
-          className="w-full rounded-lg bg-brand py-2.5 text-xs font-extrabold text-slate-950 transition hover:brightness-105 disabled:opacity-40"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand py-2.5 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:opacity-40"
         >
+          {carregando && <Loader2 className="h-4 w-4 animate-spin" />}
           {carregando ? 'Entrando...' : 'Entrar no Almoxarifado'}
         </button>
       </form>
@@ -1314,7 +1549,9 @@ const MENU = [
 export default function App() {
   const [usuario, setUsuario] = useState(null)
   const [tab, setTab] = useState('home')
+  const [filtroInicialLista, setFiltroInicialLista] = useState('')
   const [lista, setLista] = useState([])
+  const [diaAtual, setDiaAtual] = useState(() => chaveDiaLocal())
   const [aviso, setAviso] = useState(null)
   const [tema, setTema] = useState(() => localStorage.getItem('tema') || 'dark')
 
@@ -1379,11 +1616,69 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    let timerMeiaNoite
+    let timerRetry
+
+    const verificarViradaDia = () => {
+      const hoje = chaveDiaLocal()
+      if (hoje !== diaAtual) {
+        setDiaAtual(hoje)
+        setLista((prev) => prev.filter((s) => chaveDiaLocal(s.data_criacao) === hoje))
+        carregar()
+        return true
+      }
+      return false
+    }
+
+    const agendarMeiaNoite = () => {
+      const agora = new Date()
+      const proximaMeiaNoite = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1, 0, 0, 0, 200)
+      const ms = Math.max(200, proximaMeiaNoite.getTime() - agora.getTime())
+      timerMeiaNoite = setTimeout(() => {
+        if (!verificarViradaDia()) {
+          timerRetry = setTimeout(verificarViradaDia, 500)
+        }
+      }, ms)
+    }
+
+    agendarMeiaNoite()
+    const intervalo = setInterval(verificarViradaDia, 30000)
+    const aoVoltar = () => {
+      if (document.visibilityState !== 'hidden') {
+        verificarViradaDia()
+      }
+    }
+    window.addEventListener('focus', aoVoltar)
+    document.addEventListener('visibilitychange', aoVoltar)
+
+    return () => {
+      clearTimeout(timerMeiaNoite)
+      clearTimeout(timerRetry)
+      clearInterval(intervalo)
+      window.removeEventListener('focus', aoVoltar)
+      document.removeEventListener('visibilitychange', aoVoltar)
+    }
+  }, [diaAtual])
+
+  const listaDoDia = useMemo(
+    () => lista.filter((s) => chaveDiaLocal(s.data_criacao) === diaAtual),
+    [lista, diaAtual]
+  )
+
+  const irPara = (destino, statusLista = '') => {
+    if (destino === 'lista') {
+      setFiltroInicialLista(statusLista)
+    }
+    setTab(destino)
+  }
+
   const salvarSolicitacao = async (payload) => {
     const r = await api('/api/solicitacoes', enviar('POST', payload))
-    flash(`Solicitação ${r.numero_solicitacao} enviada ao almoxarifado.`)
+    flash(`Solicitação ${r.ordem_producao || r.numero_solicitacao} enviada ao almoxarifado.`)
+    setDiaAtual(chaveDiaLocal())
     await carregar()
-    setTab('lista')
+    irPara('lista', '')
   }
 
   const mudarStatus = async (id, status) => {
@@ -1396,7 +1691,7 @@ export default function App() {
     }
   }
 
-  const pendentes = lista.filter((s) => s.status === 'Pendente').length
+  const pendentes = listaDoDia.filter((s) => s.status === 'Pendente').length
   const menuAtual = MENU.find((m) => m[0] === tab) || MENU[0]
 
   const fecharSidebar = () => {
@@ -1404,6 +1699,15 @@ export default function App() {
     setOpcaoConfig(null)
     setErroAdmin('')
   }
+
+  useEffect(() => {
+    if (!sidebarAberta) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') fecharSidebar()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sidebarAberta])
 
   const verificarAdminSenha = (e) => {
     e.preventDefault()
@@ -1484,10 +1788,10 @@ export default function App() {
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTab(id)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-bold transition ${
+                  onClick={() => irPara(id)}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-bold transition-all duration-150 active:scale-[0.98] ${
                     ativo
-                      ? 'bg-brand text-slate-950 shadow-xs'
+                      ? 'bg-brand text-slate-950 shadow-sm shadow-brand/25'
                       : 'text-muted hover:bg-subtle hover:text-text'
                   }`}
                 >
@@ -1497,7 +1801,7 @@ export default function App() {
                   </span>
                   {id === 'almox' && pendentes > 0 && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold transition-colors ${
                         ativo ? 'bg-slate-950/20 text-slate-950' : 'bg-bad/15 text-bad'
                       }`}
                     >
@@ -1538,16 +1842,24 @@ export default function App() {
 
             <div className="flex items-center gap-2.5">
               {pendentes > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-bad/25 bg-bad/15 px-2.5 py-0.5 text-[11px] font-bold text-bad">
-                  <span className="h-1.5 w-1.5 rounded-full bg-bad" />
-                  {pendentes} pendentes
-                </span>
+                <button
+                  type="button"
+                  title="Ver solicitações pendentes"
+                  onClick={() => irPara('lista', 'Pendente')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-bad/25 bg-bad/15 px-2.5 py-0.5 text-[11px] font-bold text-bad transition hover:bg-bad/25 active:scale-95"
+                >
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-bad opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-bad" />
+                  </span>
+                  {pendentes} {pendentes === 1 ? 'pendente' : 'pendentes'}
+                </button>
               )}
               {tab !== 'nova' && (
                 <button
                   type="button"
-                  onClick={() => setTab('nova')}
-                  className="hidden items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-extrabold text-slate-950 transition hover:brightness-105 sm:inline-flex"
+                  onClick={() => irPara('nova')}
+                  className="hidden items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-extrabold text-slate-950 transition-all duration-150 hover:shadow-md hover:shadow-brand/20 hover:brightness-105 active:scale-[0.97] sm:inline-flex"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Nova Solicitação
@@ -1557,7 +1869,7 @@ export default function App() {
                 type="button"
                 onClick={() => setSidebarAberta(true)}
                 aria-label="Menu lateral"
-                className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-muted transition hover:border-brand hover:text-brand"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-border bg-bg text-muted transition hover:border-brand hover:text-brand active:scale-90"
               >
                 <MoreVertical className="h-4 w-4" />
               </button>
@@ -1570,9 +1882,9 @@ export default function App() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setTab(id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
-                  tab === id ? 'bg-brand text-slate-950' : 'text-muted'
+                onClick={() => irPara(id)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all duration-150 active:scale-95 ${
+                  tab === id ? 'bg-brand text-slate-950 shadow-xs' : 'text-muted hover:text-text'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -1582,13 +1894,13 @@ export default function App() {
           </nav>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 md:px-6">
-          {tab === 'home' && <Dashboard lista={lista} ir={setTab} />}
+        <main key={tab} className="animate-page-enter mx-auto w-full max-w-6xl flex-1 px-4 py-5 md:px-6">
+          {tab === 'home' && <Dashboard lista={listaDoDia} ir={irPara} />}
           {tab === 'nova' && <NovaSolicitacao aoSalvar={salvarSolicitacao} />}
-          {tab === 'lista' && <Consulta lista={lista} />}
+          {tab === 'lista' && <Consulta lista={listaDoDia} filtroInicial={filtroInicialLista} />}
           {tab === 'almox' &&
             (ehAlmoxarifado(usuario) ? (
-              <Almoxarifado lista={lista} mudarStatus={mudarStatus} flash={flash} />
+              <Almoxarifado lista={listaDoDia} mudarStatus={mudarStatus} flash={flash} />
             ) : (
               <TelaLogin aoEntrar={setUsuario} />
             ))}
@@ -1597,15 +1909,22 @@ export default function App() {
 
       {/* Barra lateral direita (3 bolinhas) */}
       {sidebarAberta && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/60" onClick={fecharSidebar}>
+        <div
+          className="animate-backdrop-in fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={fecharSidebar}
+        >
           <aside
-            className="flex h-full w-80 max-w-full flex-col justify-between border-l border-border bg-surface p-5 text-text shadow-2xl"
+            className="animate-drawer-in flex h-full w-80 max-w-full flex-col justify-between border-l border-border bg-surface p-5 text-text shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-3 overflow-y-auto pr-0.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted">Menu</span>
-                <button type="button" onClick={fecharSidebar} className="text-muted hover:text-text">
+                <button
+                  type="button"
+                  onClick={fecharSidebar}
+                  className="rounded-md p-1 text-muted transition hover:bg-subtle hover:text-text active:scale-90"
+                >
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -1616,14 +1935,19 @@ export default function App() {
                   setConfigAberto(!configAberto)
                   setOpcaoConfig(null)
                 }}
-                className="flex w-full items-center gap-3 rounded-xl border border-border bg-bg px-4 py-4 text-left text-base font-extrabold text-text transition hover:border-brand hover:text-brand"
+                className="flex w-full items-center justify-between rounded-xl border border-border bg-bg px-4 py-4 text-left text-base font-extrabold text-text transition-all duration-150 hover:border-brand hover:text-brand active:scale-[0.98]"
               >
-                <Settings className="h-5 w-5 text-brand" />
-                Configurações
+                <span className="flex items-center gap-3">
+                  <Settings className="h-5 w-5 text-brand" />
+                  Configurações
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 text-muted transition-transform duration-200 ${configAberto ? 'rotate-180 text-brand' : ''}`}
+                />
               </button>
 
               {configAberto && (
-                <div className="space-y-1.5 rounded-xl border border-border bg-bg p-2">
+                <div className="animate-dropdown-in space-y-1.5 rounded-xl border border-border bg-bg p-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1669,7 +1993,7 @@ export default function App() {
               )}
 
               {opcaoConfig === 'usuario' && (
-                <div className="rounded-xl border border-border bg-bg p-3.5">
+                <div className="animate-dropdown-in rounded-xl border border-border bg-bg p-3.5">
                   {!adminDesbloqueado ? (
                     <form onSubmit={verificarAdminSenha} className="space-y-2.5">
                       <p className="text-xs font-bold text-text">Senha de administrador</p>
@@ -1734,7 +2058,7 @@ export default function App() {
               )}
 
               {opcaoConfig === 'senha' && (
-                <form onSubmit={salvarNovaSenha} className="space-y-2.5 rounded-xl border border-border bg-bg p-3.5">
+                <form onSubmit={salvarNovaSenha} className="animate-dropdown-in space-y-2.5 rounded-xl border border-border bg-bg p-3.5">
                   <p className="text-xs font-bold text-brand">Alterar Senha</p>
                   <input
                     className={inputClass}
@@ -1811,11 +2135,22 @@ export default function App() {
 
       {aviso && (
         <div
-          className={`fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-xl px-4 py-3 text-center text-xs font-bold shadow-lg ${
+          className={`animate-toast-in fixed inset-x-4 bottom-6 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-bold shadow-2xl ${
             aviso.ok ? 'bg-ok text-slate-950' : 'bg-bad text-white'
           }`}
         >
-          {aviso.texto}
+          <span className="flex items-center gap-2">
+            {aviso.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+            {aviso.texto}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAviso(null)}
+            aria-label="Fechar aviso"
+            className="rounded p-0.5 opacity-75 transition hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
     </div>

@@ -12,7 +12,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS usuarios_usuario_lower_idx ON usuarios (LOWER(
 
 CREATE TABLE IF NOT EXISTS solicitacoes (
   id SERIAL PRIMARY KEY,
-  numero_solicitacao VARCHAR(30) NOT NULL UNIQUE,
+  numero_solicitacao VARCHAR(60) NOT NULL,
   solicitante VARCHAR(120) NOT NULL,
   setor VARCHAR(80) NOT NULL,
   ordem_producao VARCHAR(60) NOT NULL,
@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS solicitacoes (
   status VARCHAR(30) NOT NULL DEFAULT 'Pendente'
     CHECK (status IN ('Pendente', 'Em Atendimento', 'Entregue'))
 );
+
+CREATE INDEX IF NOT EXISTS solicitacoes_data_criacao_idx ON solicitacoes (data_criacao);
 
 CREATE TABLE IF NOT EXISTS itens (
   id SERIAL PRIMARY KEY,
