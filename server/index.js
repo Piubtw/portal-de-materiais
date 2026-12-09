@@ -16,13 +16,31 @@ const app = express()
 app.use(express.json())
 
 
+// ---------- Helpers ----------
+const normalizarTexto = (v) =>
+  String(v ?? '')
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+const SETORES_MAP = {
+  producao: 'Produção',
+  almoxarifado: 'Almoxarifado',
+  bobinamento: 'Bobinamento',
+  expedicao: 'Expedição',
+}
+
+const canonizarSetor = (v) => SETORES_MAP[normalizarTexto(v)] || null
+const esAlmoxarifado = (setor) => normalizarTexto(setor) === 'almoxarifado'
+
 // ---------- Autenticação (API própria, sem dependências extras) ----------
 const SECRET = process.env.AUTH_SECRET || 'dev-secret-troque-em-producao'
 const b64 = (b) => Buffer.from(b).toString('base64url')
 const assinar = (dados) => crypto.createHmac('sha256', SECRET).update(dados).digest('base64url')
 
 const criarToken = (u) => {
-  const corpo = b64(JSON.stringify({ id: u.id, perfil: u.perfil, exp: Date.now() + 12 * 3600 * 1000 }))
+  const corpo = b64(JSON.stringify({ id: u.id, setor: u.setor, exp: Date.now() + 12 * 3600 * 1000 }))
   return `${corpo}.${assinar(corpo)}`
 }
 
@@ -47,15 +65,21 @@ const conferirSenha = (senha, hash) => {
   return crypto.timingSafeEqual(calc, Buffer.from(chave, 'hex'))
 }
 
-const exigeLogin = (perfis) => async (req, res, next) => {
+const exigeLogin = (setoresPermitidos) => async (req, res, next) => {
   const dados = lerToken((req.headers.authorization || '').replace('Bearer ', ''))
   if (!dados) return res.status(401).json({ erro: 'Sessão inválida ou expirada.' })
-  if (perfis && !perfis.includes(dados.perfil)) {
-    return res.status(403).json({ erro: 'Seu perfil não tem permissão para esta ação.' })
-  }
   try {
-    const { rows } = await pool.query('SELECT id, nome, login, perfil, setor FROM usuarios WHERE id = $1 AND ativo', [dados.id])
+    const { rows } = await pool.query(
+      'SELECT id, nome, usuario, setor FROM usuarios WHERE id = $1 AND ativo',
+      [dados.id]
+    )
     if (!rows[0]) return res.status(401).json({ erro: 'Usuário inativo.' })
+    if (
+      setoresPermitidos &&
+      !setoresPermitidos.some((s) => normalizarTexto(s) === normalizarTexto(rows[0].setor))
+    ) {
+      return res.status(403).json({ erro: 'Seu setor não tem permissão para esta ação.' })
+    }
     req.usuario = rows[0]
     next()
   } catch {
@@ -64,17 +88,24 @@ const exigeLogin = (perfis) => async (req, res, next) => {
 }
 
 app.post('/api/auth/login', async (req, res) => {
-  const { login, senha, escopo } = req.body || {}
+  const { usuario, login, senha, escopo } = req.body || {}
+  const usuarioNorm = String(usuario ?? login ?? '').trim().toLowerCase()
   try {
-    const { rows } = await pool.query('SELECT * FROM usuarios WHERE login = $1 AND ativo', [String(login ?? '').trim().toLowerCase()])
+    const { rows } = await pool.query(
+      'SELECT id, nome, usuario, senha, setor FROM usuarios WHERE LOWER(usuario) = $1 AND ativo',
+      [usuarioNorm]
+    )
     const u = rows[0]
-    if (!u || !conferirSenha(String(senha ?? ''), u.senha_hash)) {
-      return res.status(401).json({ erro: 'Login ou senha incorretos.' })
+    if (!u || !conferirSenha(String(senha ?? ''), u.senha)) {
+      return res.status(401).json({ erro: 'Usuário ou senha incorretos.' })
     }
-    if (escopo === 'almoxarifado' && u.perfil !== 'almoxarifado') {
+    if (escopo === 'almoxarifado' && !esAlmoxarifado(u.setor)) {
       return res.status(403).json({ erro: 'Acesso permitido apenas para usuários do setor Almoxarifado.' })
     }
-    res.json({ token: criarToken(u), usuario: { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, setor: u.setor } })
+    res.json({
+      token: criarToken(u),
+      usuario: { id: u.id, nome: u.nome, usuario: u.usuario, setor: u.setor },
+    })
   } catch {
     res.status(500).json({ erro: 'Erro ao autenticar.' })
   }
@@ -101,13 +132,6 @@ app.get('/api/solicitacoes', async (_req, res) => {
   }
 })
 
-const normalizarTexto = (v) =>
-  String(v ?? '')
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-
 app.post('/api/solicitacoes', async (req, res) => {
   const { solicitante, senhaSolicitante, setor, ordem_producao, itens } = req.body || {}
   const t = (v) => String(v ?? '').trim()
@@ -124,15 +148,24 @@ app.post('/api/solicitacoes', async (req, res) => {
 
   const client = await pool.connect()
   try {
-    const { rows: usuariosAtivos } = await client.query('SELECT id, nome, senha_hash FROM usuarios WHERE ativo')
+    const { rows: usuariosAtivos } = await client.query(
+      'SELECT id, nome, usuario, senha, setor FROM usuarios WHERE ativo'
+    )
     const alvo = normalizarTexto(solicitante)
-    const candidatos = usuariosAtivos.filter((u) => normalizarTexto(u.nome) === alvo)
+    const candidatos = usuariosAtivos.filter(
+      (u) => normalizarTexto(u.nome) === alvo || normalizarTexto(u.usuario) === alvo
+    )
     if (candidatos.length === 0) {
       return res.status(401).json({ erro: 'Solicitante não encontrado na tabela de usuários.' })
     }
-    const usuarioValido = candidatos.find((u) => conferirSenha(String(senhaSolicitante), u.senha_hash))
-    if (!usuarioValido) {
+    const comSenhaValida = candidatos.filter((u) => conferirSenha(String(senhaSolicitante), u.senha))
+    if (comSenhaValida.length === 0) {
       return res.status(401).json({ erro: 'Senha incorreta para o solicitante informado.' })
+    }
+    const setorAlvo = normalizarTexto(setor)
+    const usuarioValido = comSenhaValida.find((u) => normalizarTexto(u.setor) === setorAlvo)
+    if (!usuarioValido) {
+      return res.status(403).json({ erro: 'O setor informado não corresponde ao setor cadastrado para este usuário.' })
     }
 
     await client.query('BEGIN')
@@ -142,7 +175,7 @@ app.post('/api/solicitacoes', async (req, res) => {
     const { rows: inserted } = await client.query(
       `INSERT INTO solicitacoes (numero_solicitacao, solicitante, setor, ordem_producao)
        VALUES ($1, $2, $3, $4) RETURNING id`,
-      [numero, usuarioValido.nome, t(setor), t(ordem_producao)]
+      [numero, usuarioValido.nome, canonizarSetor(usuarioValido.setor) || t(setor), t(ordem_producao)]
     )
     const solicitacaoId = inserted[0].id
 
@@ -274,51 +307,52 @@ app.put('/api/materiais/:codigo', exigeLogin(['almoxarifado']), async (req, res)
 })
 
 app.post('/api/usuarios', async (req, res) => {
-  const { adminSenha, nome, login, senha, setor } = req.body || {}
+  const { adminSenha, nome, usuario, login, senha, setor } = req.body || {}
   if (adminSenha !== '132330') {
     return res.status(403).json({ erro: 'Senha de administrador incorreta.' })
   }
   const nomeTrim = String(nome ?? '').trim()
-  const loginNorm = String(login ?? '').trim().toLowerCase()
-  const setoresPermitidos = ['Produção', 'Almoxarifado', 'Bobinamento', 'Expedição']
-  const setorTrim = String(setor ?? '').trim()
+  const usuarioNorm = String(usuario ?? login ?? '').trim().toLowerCase()
+  const setorCanonico = canonizarSetor(setor)
 
-  if (!nomeTrim || !loginNorm || !senha || !setoresPermitidos.includes(setorTrim)) {
+  if (!nomeTrim || !usuarioNorm || !senha || !setorCanonico) {
     return res.status(400).json({ erro: 'Preencha nome, usuário, senha e setor válido.' })
   }
-  const perfil = setorTrim === 'Almoxarifado' ? 'almoxarifado' : 'producao'
 
   try {
     const hash = gerarHash(String(senha))
     const { rows } = await pool.query(
-      'INSERT INTO usuarios (nome, login, senha_hash, perfil, setor) VALUES ($1, $2, $3, $4, $5) RETURNING id, nome, login, perfil, setor',
-      [nomeTrim, loginNorm, hash, perfil, setorTrim]
+      'INSERT INTO usuarios (nome, usuario, senha, setor) VALUES ($1, $2, $3, $4) RETURNING id, nome, usuario, setor',
+      [nomeTrim, usuarioNorm, hash, setorCanonico]
     )
     res.status(201).json(rows[0])
   } catch (err) {
     if (err.code === '23505') {
-      return res.status(409).json({ erro: 'Já existe um usuário com esse login.' })
+      return res.status(409).json({ erro: 'Já existe um usuário cadastrado com esse usuário.' })
     }
     res.status(500).json({ erro: 'Erro ao criar usuário.' })
   }
 })
 
 app.patch('/api/usuarios/senha', async (req, res) => {
-  const loginNorm = String(req.body?.login ?? '').trim().toLowerCase()
+  const usuarioNorm = String(req.body?.usuario ?? req.body?.login ?? '').trim().toLowerCase()
   const senhaAtual = String(req.body?.senhaAtual ?? '')
   const novaSenha = String(req.body?.novaSenha ?? '')
 
-  if (!loginNorm || !senhaAtual || !novaSenha) {
+  if (!usuarioNorm || !senhaAtual || !novaSenha) {
     return res.status(400).json({ erro: 'Informe usuário, senha atual e nova senha.' })
   }
   try {
-    const { rows } = await pool.query('SELECT id, senha_hash FROM usuarios WHERE login = $1 AND ativo', [loginNorm])
+    const { rows } = await pool.query(
+      'SELECT id, senha FROM usuarios WHERE LOWER(usuario) = $1 AND ativo',
+      [usuarioNorm]
+    )
     const u = rows[0]
-    if (!u || !conferirSenha(senhaAtual, u.senha_hash)) {
+    if (!u || !conferirSenha(senhaAtual, u.senha)) {
       return res.status(401).json({ erro: 'Usuário ou senha atual incorretos.' })
     }
     const novoHash = gerarHash(novaSenha)
-    await pool.query('UPDATE usuarios SET senha_hash = $1 WHERE id = $2', [novoHash, u.id])
+    await pool.query('UPDATE usuarios SET senha = $1 WHERE id = $2', [novoHash, u.id])
     res.json({ ok: true })
   } catch {
     res.status(500).json({ erro: 'Erro ao atualizar senha.' })

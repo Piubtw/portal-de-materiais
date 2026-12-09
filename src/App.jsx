@@ -63,6 +63,7 @@ const formatarData = (d) =>
   })
 
 const totalItensQtd = (s) => s.itens.reduce((t, i) => t + Number(i.quantidade), 0)
+const ehAlmoxarifado = (u) => String(u?.setor || '').trim().toLowerCase() === 'almoxarifado'
 
 const inputClass =
   'w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder-muted outline-none transition focus:border-brand focus:ring-1 focus:ring-brand/40'
@@ -368,8 +369,11 @@ function NovaSolicitacao({ aoSalvar }) {
             <input
               className={inputClass}
               value={cab.solicitante}
-              onChange={(e) => setCab({ ...cab, solicitante: e.target.value })}
-              placeholder="Nome do usuário cadastrado"
+              onChange={(e) => {
+                setCab({ ...cab, solicitante: e.target.value })
+                setErro('')
+              }}
+              placeholder="Nome ou usuário cadastrado"
             />
           </label>
 
@@ -381,7 +385,10 @@ function NovaSolicitacao({ aoSalvar }) {
               className={inputClass}
               type="password"
               value={cab.senhaSolicitante}
-              onChange={(e) => setCab({ ...cab, senhaSolicitante: e.target.value })}
+              onChange={(e) => {
+                setCab({ ...cab, senhaSolicitante: e.target.value })
+                setErro('')
+              }}
               placeholder="Senha do usuário"
             />
           </label>
@@ -393,7 +400,10 @@ function NovaSolicitacao({ aoSalvar }) {
             <input
               className={`${inputClass} font-mono`}
               value={cab.ordem_producao}
-              onChange={(e) => setCab({ ...cab, ordem_producao: e.target.value.toUpperCase() })}
+              onChange={(e) => {
+                setCab({ ...cab, ordem_producao: e.target.value.toUpperCase() })
+                setErro('')
+              }}
               placeholder="Ex.: OP-4530"
             />
           </label>
@@ -402,7 +412,14 @@ function NovaSolicitacao({ aoSalvar }) {
             <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-muted">Setor</span>
             <div className="grid grid-cols-2 gap-2">
               {SETORES.map((s) => (
-                <Chip key={s} ativo={cab.setor === s} onClick={() => setCab({ ...cab, setor: s })}>
+                <Chip
+                  key={s}
+                  ativo={cab.setor === s}
+                  onClick={() => {
+                    setCab({ ...cab, setor: s })
+                    setErro('')
+                  }}
+                >
                   {s}
                 </Chip>
               ))}
@@ -1225,7 +1242,7 @@ function Almoxarifado({ lista, mudarStatus, flash }) {
 }
 
 function TelaLogin({ aoEntrar }) {
-  const [login, setLogin] = useState('')
+  const [usuario, setUsuario] = useState('')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
@@ -1235,8 +1252,8 @@ function TelaLogin({ aoEntrar }) {
     setErro('')
     setCarregando(true)
     try {
-      const r = await api('/api/auth/login', enviar('POST', { login, senha, escopo: 'almoxarifado' }))
-      if (r.usuario?.perfil !== 'almoxarifado') {
+      const r = await api('/api/auth/login', enviar('POST', { usuario, senha, escopo: 'almoxarifado' }))
+      if (!ehAlmoxarifado(r.usuario)) {
         throw new Error('Acesso permitido apenas para usuários do setor Almoxarifado.')
       }
       localStorage.setItem('token', r.token)
@@ -1264,8 +1281,8 @@ function TelaLogin({ aoEntrar }) {
           className={inputClass}
           placeholder="Usuário"
           autoComplete="username"
-          value={login}
-          onChange={(e) => setLogin(e.target.value)}
+          value={usuario}
+          onChange={(e) => setUsuario(e.target.value)}
         />
         <input
           className={inputClass}
@@ -1277,7 +1294,7 @@ function TelaLogin({ aoEntrar }) {
         />
         {erro && <p className="text-xs font-bold text-bad">{erro}</p>}
         <button
-          disabled={carregando || !login || !senha}
+          disabled={carregando || !usuario || !senha}
           className="w-full rounded-lg bg-brand py-2.5 text-xs font-extrabold text-slate-950 transition hover:brightness-105 disabled:opacity-40"
         >
           {carregando ? 'Entrando...' : 'Entrar no Almoxarifado'}
@@ -1309,14 +1326,14 @@ export default function App() {
   const [erroAdmin, setErroAdmin] = useState('')
   const [novoUser, setNovoUser] = useState({
     nome: '',
-    login: '',
+    usuario: '',
     senha: '',
     setor: 'Produção',
   })
   const [criandoUser, setCriandoUser] = useState(false)
 
   const [alterarSenha, setAlterarSenha] = useState({
-    login: '',
+    usuario: '',
     senhaAtual: '',
     novaSenha: '',
     confirmar: '',
@@ -1352,7 +1369,7 @@ export default function App() {
     if (localStorage.getItem('token')) {
       api('/api/auth/me')
         .then((r) => {
-          if (r.usuario?.perfil === 'almoxarifado') {
+          if (ehAlmoxarifado(r.usuario)) {
             setUsuario(r.usuario)
           } else {
             localStorage.removeItem('token')
@@ -1405,13 +1422,13 @@ export default function App() {
       const payload = {
         adminSenha,
         nome: novoUser.nome,
-        login: novoUser.login,
+        usuario: novoUser.usuario,
         senha: novoUser.senha,
         setor: novoUser.setor,
       }
       const r = await api('/api/usuarios', enviar('POST', payload))
       flash(`Usuário ${r.nome} (${r.setor}) criado com sucesso.`)
-      setNovoUser({ nome: '', login: '', senha: '', setor: 'Produção' })
+      setNovoUser({ nome: '', usuario: '', senha: '', setor: 'Produção' })
       setOpcaoConfig(null)
     } catch (err) {
       flash(err.message, false)
@@ -1430,13 +1447,13 @@ export default function App() {
       await api(
         '/api/usuarios/senha',
         enviar('PATCH', {
-          login: alterarSenha.login,
+          usuario: alterarSenha.usuario,
           senhaAtual: alterarSenha.senhaAtual,
           novaSenha: alterarSenha.novaSenha,
         })
       )
       flash('Senha atualizada com sucesso.')
-      setAlterarSenha({ login: usuario?.login || '', senhaAtual: '', novaSenha: '', confirmar: '' })
+      setAlterarSenha({ usuario: usuario?.usuario || '', senhaAtual: '', novaSenha: '', confirmar: '' })
       setOpcaoConfig(null)
     } catch (err) {
       flash(err.message, false)
@@ -1493,29 +1510,14 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="rounded-xl border border-border bg-bg p-3 text-xs">
-          {usuario ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate font-bold text-text">{usuario.nome}</div>
-                <div className="text-[11px] capitalize text-brand">{usuario.setor || usuario.perfil}</div>
-              </div>
-              <button
-                type="button"
-                onClick={sair}
-                title="Sair"
-                className="rounded-lg p-1.5 text-muted hover:bg-subtle hover:text-bad"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+        {usuario && (
+          <div className="rounded-xl border border-border bg-bg p-3 text-xs">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-text">{usuario.nome}</div>
+              <div className="text-[11px] text-brand">{usuario.setor}</div>
             </div>
-          ) : (
-            <div className="text-[11px] text-muted">
-              <div className="font-semibold text-text">Acesso Produção</div>
-              <div>Almoxarifado requer login</div>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
 
       {/* Conteúdo principal */}
@@ -1585,7 +1587,7 @@ export default function App() {
           {tab === 'nova' && <NovaSolicitacao aoSalvar={salvarSolicitacao} />}
           {tab === 'lista' && <Consulta lista={lista} />}
           {tab === 'almox' &&
-            (usuario?.perfil === 'almoxarifado' ? (
+            (ehAlmoxarifado(usuario) ? (
               <Almoxarifado lista={lista} mudarStatus={mudarStatus} flash={flash} />
             ) : (
               <TelaLogin aoEntrar={setUsuario} />
@@ -1640,7 +1642,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setOpcaoConfig('senha')
-                      setAlterarSenha((prev) => ({ ...prev, login: usuario?.login || prev.login }))
+                      setAlterarSenha((prev) => ({ ...prev, usuario: usuario?.usuario || prev.usuario }))
                     }}
                     className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
                       opcaoConfig === 'senha' ? 'bg-brand text-slate-950' : 'text-text hover:bg-subtle'
@@ -1697,8 +1699,8 @@ export default function App() {
                       <input
                         className={inputClass}
                         placeholder="Usuário"
-                        value={novoUser.login}
-                        onChange={(e) => setNovoUser({ ...novoUser, login: e.target.value })}
+                        value={novoUser.usuario}
+                        onChange={(e) => setNovoUser({ ...novoUser, usuario: e.target.value })}
                         required
                       />
                       <input
@@ -1737,8 +1739,8 @@ export default function App() {
                   <input
                     className={inputClass}
                     placeholder="Usuário"
-                    value={alterarSenha.login}
-                    onChange={(e) => setAlterarSenha({ ...alterarSenha, login: e.target.value })}
+                    value={alterarSenha.usuario}
+                    onChange={(e) => setAlterarSenha({ ...alterarSenha, usuario: e.target.value })}
                     required
                   />
                   <input
@@ -1773,10 +1775,24 @@ export default function App() {
                   </button>
                 </form>
               )}
+
+              <button
+                type="button"
+                disabled={!usuario}
+                onClick={() => {
+                  sair()
+                  fecharSidebar()
+                  flash('Sessão encerrada.')
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-border bg-bg px-4 py-4 text-left text-base font-extrabold text-text transition hover:border-bad hover:text-bad disabled:opacity-40 disabled:hover:border-border disabled:hover:text-text"
+              >
+                <LogOut className="h-5 w-5 text-bad" />
+                Logout
+              </button>
             </div>
 
             <div className="flex items-center justify-center gap-1.5 border-t border-border pt-3 text-[9px] text-muted">
-              <span>developed by rubia e btw</span>
+              <span>developed by btw</span>
               <a
                 href="https://github.com/Piubtw"
                 target="_blank"

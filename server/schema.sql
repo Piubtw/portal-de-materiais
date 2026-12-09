@@ -1,13 +1,14 @@
 CREATE TABLE IF NOT EXISTS usuarios (
   id SERIAL PRIMARY KEY,
   nome VARCHAR(120) NOT NULL,
-  login VARCHAR(60) NOT NULL UNIQUE,
-  senha_hash VARCHAR(200) NOT NULL,
-  perfil VARCHAR(20) NOT NULL CHECK (perfil IN ('producao', 'almoxarifado')),
-  setor VARCHAR(80),
+  usuario VARCHAR(60) NOT NULL UNIQUE,
+  senha VARCHAR(200) NOT NULL,
+  setor VARCHAR(80) NOT NULL CHECK (LOWER(setor) IN ('produção', 'producao', 'almoxarifado', 'bobinamento', 'expedição', 'expedicao')),
   ativo BOOLEAN NOT NULL DEFAULT TRUE,
   criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS usuarios_usuario_lower_idx ON usuarios (LOWER(usuario));
 
 CREATE TABLE IF NOT EXISTS solicitacoes (
   id SERIAL PRIMARY KEY,
